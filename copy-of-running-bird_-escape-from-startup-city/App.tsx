@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import GameCanvas, { GameRef } from './components/GameCanvas';
+import GameCanvas, { GameRef, RenderStyle } from './components/GameCanvas';
 import { GamePhase, GameState } from './types';
 import { audioSystem } from './services/AudioSystem';
 
-// VERSION: 1.1.0 - CLEAN ROOM UI & CONTROLS
+// VERSION: 1.2.0 - CONTROLS CENTERED & RENDER STYLES
 
 // --- ICONS ---
 const IconPlay = () => (
@@ -81,6 +81,7 @@ const App: React.FC = () => {
   // Debug & Modes
   const [debugPhase, setDebugPhase] = useState<GamePhase | undefined>(undefined);
   const [emptyMode, setEmptyMode] = useState(false);
+  const [renderStyle, setRenderStyle] = useState<RenderStyle>('GRID');
 
   // Input State (Visual Feedback)
   const [activeActions, setActiveActions] = useState({ left: false, right: false, jump: false });
@@ -253,6 +254,7 @@ const App: React.FC = () => {
         onUpdate={onGameUpdate}
         debugPhase={debugPhase}
         debugEmptyMode={emptyMode}
+        renderStyle={renderStyle}
       />
 
       {/* HUD HEADER */}
@@ -310,6 +312,23 @@ const App: React.FC = () => {
                       </button>
                   ))}
                </div>
+
+               {/* RENDER STYLE SELECT (RADIO BUTTONS) */}
+               <div className="bg-black/60 border border-white/20 p-2 rounded flex items-center gap-2">
+                  {[
+                      { val: 'GRID', label: 'GRID' },
+                      { val: 'LANES', label: 'LANES' },
+                      { val: 'TILES', label: 'TILES' },
+                  ].map((opt) => (
+                      <button 
+                        key={opt.val}
+                        onClick={() => setRenderStyle(opt.val as RenderStyle)}
+                        className={`text-[9px] px-2 py-1 rounded transition-colors ${renderStyle === opt.val ? 'bg-fuchsia-600 text-white shadow-[0_0_5px_magenta]' : 'bg-gray-800 text-gray-400 hover:bg-gray-700'}`}
+                      >
+                          {opt.label}
+                      </button>
+                  ))}
+               </div>
                
                {/* EMPTY MODE TOGGLE */}
                <label className="flex items-center gap-2 bg-black/60 border border-white/20 p-2 rounded cursor-pointer hover:border-red-500/50 transition-colors">
@@ -326,40 +345,40 @@ const App: React.FC = () => {
           </div>
       </div>
       
-      {/* ON-SCREEN CONTROLS (Always Visible in Play/Menu) */}
-      <div className="absolute bottom-8 left-0 right-0 px-8 flex justify-between items-end pointer-events-auto z-40">
+      {/* ON-SCREEN CONTROLS (Always Visible in Play/Menu) - CENTERED WHITE THEME */}
+      <div className="absolute bottom-8 left-1/2 -translate-x-1/2 flex gap-4 items-end z-40">
           
-          {/* LEFT / RIGHT GROUP */}
-          <div className="flex gap-4">
-              <button 
-                className={`w-20 h-20 rounded-full border-4 border-cyan-500 flex items-center justify-center transition-all duration-75 ${activeActions.left ? 'bg-cyan-500 shadow-[0_0_20px_cyan] text-black scale-105' : 'bg-black/40 text-cyan-500'}`}
-                onTouchStart={(e) => handleBtnTouchStart('left', e)}
-                onTouchEnd={(e) => handleBtnTouchEnd('left', e)}
-                onMouseDown={(e) => handleBtnTouchStart('left', e)}
-                onMouseUp={(e) => handleBtnTouchEnd('left', e)}
-              >
-                  <IconArrowLeft />
-              </button>
-              <button 
-                className={`w-20 h-20 rounded-full border-4 border-cyan-500 flex items-center justify-center transition-all duration-75 ${activeActions.right ? 'bg-cyan-500 shadow-[0_0_20px_cyan] text-black scale-105' : 'bg-black/40 text-cyan-500'}`}
-                onTouchStart={(e) => handleBtnTouchStart('right', e)}
-                onTouchEnd={(e) => handleBtnTouchEnd('right', e)}
-                onMouseDown={(e) => handleBtnTouchStart('right', e)}
-                onMouseUp={(e) => handleBtnTouchEnd('right', e)}
-              >
-                  <IconArrowRight />
-              </button>
-          </div>
-
-          {/* JUMP BUTTON (Centered slightly higher) */}
+          {/* LEFT */}
           <button 
-            className={`w-24 h-24 mb-6 rounded-full border-4 border-fuchsia-500 flex items-center justify-center transition-all duration-75 ${activeActions.jump ? 'bg-fuchsia-500 shadow-[0_0_20px_magenta] text-black scale-110' : 'bg-black/40 text-fuchsia-500'}`}
+            className={`w-20 h-20 rounded-full border-2 border-white flex items-center justify-center transition-all duration-75 ${activeActions.left ? 'bg-white/50 scale-105' : 'bg-white/20 text-white'}`}
+            onTouchStart={(e) => handleBtnTouchStart('left', e)}
+            onTouchEnd={(e) => handleBtnTouchEnd('left', e)}
+            onMouseDown={(e) => handleBtnTouchStart('left', e)}
+            onMouseUp={(e) => handleBtnTouchEnd('left', e)}
+          >
+              <IconArrowLeft />
+          </button>
+
+          {/* JUMP */}
+          <button 
+            className={`w-20 h-20 rounded-full border-2 border-white flex items-center justify-center transition-all duration-75 ${activeActions.jump ? 'bg-white/50 scale-105' : 'bg-white/20 text-white'}`}
             onTouchStart={(e) => handleBtnTouchStart('jump', e)}
             onTouchEnd={(e) => handleBtnTouchEnd('jump', e)}
             onMouseDown={(e) => handleBtnTouchStart('jump', e)}
             onMouseUp={(e) => handleBtnTouchEnd('jump', e)}
           >
               <IconArrowUp />
+          </button>
+
+          {/* RIGHT */}
+          <button 
+            className={`w-20 h-20 rounded-full border-2 border-white flex items-center justify-center transition-all duration-75 ${activeActions.right ? 'bg-white/50 scale-105' : 'bg-white/20 text-white'}`}
+            onTouchStart={(e) => handleBtnTouchStart('right', e)}
+            onTouchEnd={(e) => handleBtnTouchEnd('right', e)}
+            onMouseDown={(e) => handleBtnTouchStart('right', e)}
+            onMouseUp={(e) => handleBtnTouchEnd('right', e)}
+          >
+              <IconArrowRight />
           </button>
       </div>
 

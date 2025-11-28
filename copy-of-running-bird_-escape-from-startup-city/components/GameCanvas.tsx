@@ -3,12 +3,15 @@ import * as THREE from 'three';
 import { GamePhase, GameState } from '../types';
 import { audioSystem } from '../services/AudioSystem';
 
+export type RenderStyle = 'GRID' | 'LANES' | 'TILES';
+
 interface GameCanvasProps {
   onUpdate: (score: number, time: number, phase: GamePhase, state: GameState, health: number, level: number) => void;
   gameState: GameState;
   setGameState: (s: GameState) => void;
   debugPhase?: GamePhase;
   debugEmptyMode?: boolean;
+  renderStyle: RenderStyle;
 }
 
 export interface GameRef {
@@ -117,7 +120,7 @@ function createTaperedBox(widthTop: number, widthBottom: number, height: number,
     return m;
 }
 
-const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, setGameState, debugPhase, debugEmptyMode }, ref) => {
+const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, setGameState, debugPhase, debugEmptyMode, renderStyle }, ref) => {
   const containerRef = useRef<HTMLDivElement>(null);
   
   // THREE Core
@@ -189,10 +192,9 @@ const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, 
     }
   }, [debugPhase]);
 
-  // Handle Empty Mode Toggle
+  // Handle Empty Mode Toggle - Instant Clear
   useEffect(() => {
-     if (debugEmptyMode && worldGroupRef.current) {
-         // Clear all existing obstacles instantly
+     if (debugEmptyMode && obstaclesRef.current.length > 0) {
          obstaclesRef.current.forEach(obs => {
              if (obs.mesh.parent) obs.mesh.parent.remove(obs.mesh);
          });
@@ -454,7 +456,7 @@ const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, 
           highlightRef.current = null;
       }
       
-      const geo = new THREE.PlaneGeometry(LANE_WIDTH, 200);
+      const geo = new THREE.PlaneGeometry(LANE_WIDTH, 1000); // Increased Length
       const mat = new THREE.MeshBasicMaterial({ 
           color: C_HIGHLIGHT, 
           transparent: true, 
@@ -473,13 +475,14 @@ const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, 
       if (!highlightRef.current) return;
       const hl = highlightRef.current;
       const tLane = visualHighlightLane.current;
-      const zPos = -50;
+      const zPos = 0; // Center since length is 1000
+      const hoverOffset = 0.1; 
       
       hl.scale.set(1, 1, 1);
 
       if (phaseRef.current === GamePhase.FLAT) {
           hl.rotation.set(-Math.PI/2, 0, 0);
-          hl.position.set(tLane * LANE_WIDTH, 0.05, zPos); 
+          hl.position.set(tLane * LANE_WIDTH, hoverOffset, zPos); 
 
       } else if (phaseRef.current === GamePhase.ROUND) {
           const faceWidth = 2 * RADIUS_ROUND * Math.sin(ANGLE_STEP/2);
@@ -487,7 +490,7 @@ const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, 
           hl.scale.set(scaleX, 1, 1);
 
           const theta = tLane * ANGLE_STEP;
-          const apothem = APOTHEM_ROUND - 0.05; 
+          const apothem = APOTHEM_ROUND - hoverOffset; 
           const x = Math.cos(theta) * apothem;
           const y = Math.sin(theta) * apothem;
           
@@ -497,7 +500,7 @@ const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, 
 
       } else if (phaseRef.current === GamePhase.TUNNEL_GLOWING || phaseRef.current === GamePhase.TUNNEL_CLEAN) {
            const width = SQUARE_SIDE_WIDTH;
-           const half = RADIUS_SQUARE - 0.1;
+           const half = RADIUS_SQUARE - hoverOffset * 2;
            const totalLanes = 12;
            let normalizedLane = tLane;
            while(normalizedLane < 0) normalizedLane += totalLanes;
@@ -534,8 +537,10 @@ const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, 
       // Use shared material if available
       const lineMat = gridLinesMatRef.current || new THREE.LineBasicMaterial({ color: C_GRID_LINE });
       
+      // Determine Opacity based on Style/Phase
       let fillOpacity = 0.12;
-      if (phaseRef.current === GamePhase.TUNNEL_CLEAN) fillOpacity = 0.05; 
+      if (phaseRef.current === GamePhase.TUNNEL_CLEAN) fillOpacity = 0.05;
+      if (renderStyle === 'LANES') fillOpacity = 0.2; // Increase opacity for lanes mode
 
       const fillMat = new THREE.MeshBasicMaterial({ 
           color: C_GRID_FILL, 
@@ -545,64 +550,117 @@ const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, 
           depthWrite: false,
       });
 
+      const addLines = renderStyle === 'GRID';
+      const isTiles = renderStyle === 'TILES';
+
       if (phaseRef.current === GamePhase.FLAT) {
           const totalWidth = LANE_COUNT_FLAT * LANE_WIDTH;
-          const plane = new THREE.Mesh(new THREE.PlaneGeometry(totalWidth, SEGMENT_LENGTH), fillMat);
-          plane.rotation.x = -Math.PI/2;
-          plane.position.y = -0.05; 
-          plane.position.z = SEGMENT_LENGTH/2;
-          g.add(plane);
 
-          const pts = [];
-          for(let i=0; i<=LANE_COUNT_FLAT; i++) {
-             const x = -totalWidth/2 + i*LANE_WIDTH;
-             pts.push(new THREE.Vector3(x, 0, 0), new THREE.Vector3(x, 0, SEGMENT_LENGTH));
+          if (isTiles) {
+              // Create individual tiles for gaps
+              const tileW = LANE_WIDTH * 0.9;
+              const tileL = SEGMENT_LENGTH * 0.9;
+              const tileGeo = new THREE.PlaneGeometry(tileW, tileL);
+              
+              for(let i=0; i<LANE_COUNT_FLAT; i++) {
+                  const x = -totalWidth/2 + i*LANE_WIDTH + LANE_WIDTH/2;
+                  const m = new THREE.Mesh(tileGeo, fillMat);
+                  m.rotation.x = -Math.PI/2;
+                  m.position.set(x, -0.05, SEGMENT_LENGTH/2);
+                  g.add(m);
+              }
+          } else {
+              // Single large plane
+              const plane = new THREE.Mesh(new THREE.PlaneGeometry(totalWidth, SEGMENT_LENGTH), fillMat);
+              plane.rotation.x = -Math.PI/2;
+              plane.position.y = -0.05; 
+              plane.position.z = SEGMENT_LENGTH/2;
+              g.add(plane);
           }
-          for(let z=0; z<=SEGMENT_LENGTH; z+=LANE_WIDTH) {
-              pts.push(new THREE.Vector3(-totalWidth/2, 0.02, z), new THREE.Vector3(totalWidth/2, 0.02, z));
+
+          if (addLines) {
+              const pts = [];
+              for(let i=0; i<=LANE_COUNT_FLAT; i++) {
+                const x = -totalWidth/2 + i*LANE_WIDTH;
+                pts.push(new THREE.Vector3(x, 0, 0), new THREE.Vector3(x, 0, SEGMENT_LENGTH));
+              }
+              for(let z=0; z<=SEGMENT_LENGTH; z+=LANE_WIDTH) {
+                  pts.push(new THREE.Vector3(-totalWidth/2, 0.02, z), new THREE.Vector3(totalWidth/2, 0.02, z));
+              }
+              g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
           }
-          g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
 
       } else if (phaseRef.current === GamePhase.ROUND) {
           const r = RADIUS_ROUND;
           const segments = LANE_COUNT_ROUND;
           
-          const linePts = [];
-          const vertices = [];
-          const indices = [];
+          if (isTiles) {
+               // Render disjointed faces
+               for(let i=0; i<segments; i++) {
+                    const thetaCenter = i * ANGLE_STEP;
+                    const theta1 = thetaCenter - (ANGLE_STEP/2) * 0.9; // Shrink width
+                    const theta2 = thetaCenter + (ANGLE_STEP/2) * 0.9;
+                    
+                    const x1 = Math.cos(theta1) * r;
+                    const y1 = Math.sin(theta1) * r;
+                    const x2 = Math.cos(theta2) * r;
+                    const y2 = Math.sin(theta2) * r;
 
-          for(let i=0; i<segments; i++) {
-              const thetaCenter = i * ANGLE_STEP;
-              const theta1 = thetaCenter - (ANGLE_STEP/2);
-              const theta2 = thetaCenter + (ANGLE_STEP/2);
-              
-              const x1 = Math.cos(theta1) * r;
-              const y1 = Math.sin(theta1) * r;
-              const x2 = Math.cos(theta2) * r;
-              const y2 = Math.sin(theta2) * r;
-              
-              linePts.push(new THREE.Vector3(x1, y1, 0), new THREE.Vector3(x1, y1, SEGMENT_LENGTH));
-              
-              const base = vertices.length / 3;
-              vertices.push(x1, y1, 0);
-              vertices.push(x1, y1, SEGMENT_LENGTH);
-              vertices.push(x2, y2, 0);
-              vertices.push(x2, y2, SEGMENT_LENGTH);
-              
-              indices.push(base, base+2, base+1);
-              indices.push(base+1, base+2, base+3);
+                    const vertices = [
+                        x1, y1, SEGMENT_LENGTH * 0.05, 
+                        x1, y1, SEGMENT_LENGTH * 0.95,
+                        x2, y2, SEGMENT_LENGTH * 0.05,
+                        x2, y2, SEGMENT_LENGTH * 0.95
+                    ];
+                    const indices = [0,2,1, 1,2,3];
+                    const geo = new THREE.BufferGeometry();
+                    geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+                    geo.setIndex(indices);
+                    geo.computeVertexNormals();
+                    g.add(new THREE.Mesh(geo, fillMat));
+               }
+          } else {
+                const linePts = [];
+                const vertices = [];
+                const indices = [];
 
-              for (let z=0; z<=SEGMENT_LENGTH; z+=LANE_WIDTH) {
-                  linePts.push(new THREE.Vector3(x1, y1, z), new THREE.Vector3(x2, y2, z));
-              }
+                for(let i=0; i<segments; i++) {
+                    const thetaCenter = i * ANGLE_STEP;
+                    const theta1 = thetaCenter - (ANGLE_STEP/2);
+                    const theta2 = thetaCenter + (ANGLE_STEP/2);
+                    
+                    const x1 = Math.cos(theta1) * r;
+                    const y1 = Math.sin(theta1) * r;
+                    const x2 = Math.cos(theta2) * r;
+                    const y2 = Math.sin(theta2) * r;
+                    
+                    if (addLines) {
+                        linePts.push(new THREE.Vector3(x1, y1, 0), new THREE.Vector3(x1, y1, SEGMENT_LENGTH));
+                    }
+                    
+                    const base = vertices.length / 3;
+                    vertices.push(x1, y1, 0);
+                    vertices.push(x1, y1, SEGMENT_LENGTH);
+                    vertices.push(x2, y2, 0);
+                    vertices.push(x2, y2, SEGMENT_LENGTH);
+                    
+                    indices.push(base, base+2, base+1);
+                    indices.push(base+1, base+2, base+3);
+
+                    if (addLines) {
+                        for (let z=0; z<=SEGMENT_LENGTH; z+=LANE_WIDTH) {
+                            linePts.push(new THREE.Vector3(x1, y1, z), new THREE.Vector3(x2, y2, z));
+                        }
+                    }
+                }
+                
+                if (addLines) g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(linePts), lineMat));
+                const fillGeo = new THREE.BufferGeometry();
+                fillGeo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+                fillGeo.setIndex(indices);
+                fillGeo.computeVertexNormals();
+                g.add(new THREE.Mesh(fillGeo, fillMat));
           }
-          
-          g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(linePts), lineMat));
-          const fillGeo = new THREE.BufferGeometry();
-          fillGeo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-          fillGeo.setIndex(indices);
-          fillGeo.computeVertexNormals();
-          g.add(new THREE.Mesh(fillGeo, fillMat));
 
       } else if (phaseRef.current === GamePhase.TUNNEL_GLOWING || phaseRef.current === GamePhase.TUNNEL_CLEAN) {
           const width = SQUARE_SIDE_WIDTH; 
@@ -611,25 +669,41 @@ const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, 
 
           for(let i=0; i<4; i++) {
               const sideGroup = new THREE.Group();
-              const plane = new THREE.Mesh(new THREE.PlaneGeometry(width, SEGMENT_LENGTH), fillMat);
-              plane.rotation.x = -Math.PI / 2;
-              plane.position.y = -radius; 
-              plane.position.z = SEGMENT_LENGTH/2;
               
-              const sidePts = [];
-              const step = width/3;
-              for(let j=0; j<=3; j++) {
-                  const x = -width/2 + j*step;
-                  sidePts.push(new THREE.Vector3(x, -radius+0.01, 0), new THREE.Vector3(x, -radius+0.01, SEGMENT_LENGTH));
+              if (isTiles) {
+                  const tileW = (width/3) * 0.9;
+                  const tileL = SEGMENT_LENGTH * 0.9;
+                  const step = width/3;
+                  for(let j=0; j<3; j++) {
+                      const x = -width/2 + j*step + step/2;
+                      const plane = new THREE.Mesh(new THREE.PlaneGeometry(tileW, tileL), fillMat);
+                      plane.rotation.x = -Math.PI / 2;
+                      plane.position.set(x, -radius, SEGMENT_LENGTH/2);
+                      sideGroup.add(plane);
+                  }
+              } else {
+                  const plane = new THREE.Mesh(new THREE.PlaneGeometry(width, SEGMENT_LENGTH), fillMat);
+                  plane.rotation.x = -Math.PI / 2;
+                  plane.position.y = -radius; 
+                  plane.position.z = SEGMENT_LENGTH/2;
+                  sideGroup.add(plane);
               }
-              for(let z=0; z<=SEGMENT_LENGTH; z+=LANE_WIDTH) {
-                  sidePts.push(new THREE.Vector3(-width/2, -radius+0.01, z), new THREE.Vector3(width/2, -radius+0.01, z));
+              
+              if (addLines) {
+                  const sidePts = [];
+                  const step = width/3;
+                  for(let j=0; j<=3; j++) {
+                      const x = -width/2 + j*step;
+                      sidePts.push(new THREE.Vector3(x, -radius+0.01, 0), new THREE.Vector3(x, -radius+0.01, SEGMENT_LENGTH));
+                  }
+                  for(let z=0; z<=SEGMENT_LENGTH; z+=LANE_WIDTH) {
+                      sidePts.push(new THREE.Vector3(-width/2, -radius+0.01, z), new THREE.Vector3(width/2, -radius+0.01, z));
+                  }
+                  const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sidePts), lineMat);
+                  sideGroup.add(lines);
               }
-              const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(sidePts), lineMat);
-              sideGroup.add(plane);
-              sideGroup.add(lines);
 
-              // Add Glowing Exterior Planes ONLY if Glowing
+              // Add Glowing Exterior Planes ONLY if Glowing (Keeping consistent regardless of style for effect)
               if (isGlowing) {
                   const outerPlane = new THREE.Mesh(
                       new THREE.PlaneGeometry(width, SEGMENT_LENGTH), 
@@ -662,6 +736,9 @@ const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, 
   };
 
   const spawnObstacle = (parent: THREE.Group) => {
+      // Safety Check
+      if (debugEmptyMode) return;
+
       let lane = 0;
       if (phaseRef.current === GamePhase.FLAT) {
            lane = Math.floor(Math.random() * LANE_COUNT_FLAT) - 3;
@@ -1077,7 +1154,7 @@ const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, 
           }
 
           // Lane Logic
-          const playerLerpSpeed = 25 * dt; 
+          const playerLerpSpeed = 12 * dt; // Smoother movement
           const tLane = targetLane.current;
 
           const lerpCyclic = (current: number, target: number, speed: number, max: number) => {
@@ -1107,7 +1184,7 @@ const GameCanvas = forwardRef<GameRef, GameCanvasProps>(({ onUpdate, gameState, 
           // World Rotation
           if (phaseRef.current === GamePhase.FLAT) {
               const tx = -targetLane.current * LANE_WIDTH;
-              currentGridX.current = THREE.MathUtils.lerp(currentGridX.current, tx, 10 * dt);
+              currentGridX.current = THREE.MathUtils.lerp(currentGridX.current, tx, 5 * dt); // Smoother camera pan
               
               worldGroupRef.current!.position.set(currentGridX.current, 0, 0);
               worldGroupRef.current!.rotation.set(0,0,0);
